@@ -1,0 +1,5 @@
+flask
+openpyxl
+pypdf
+PySide6
+pyinstaller

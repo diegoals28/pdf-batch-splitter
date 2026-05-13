@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Voucher Splitter Coliseo</title>
+  <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+  <style>
+    body { font-family: -apple-system, Segoe UI, sans-serif; max-width: 900px; margin: 30px auto; padding: 0 20px; color: #222; }
+    h1 { margin: 0 0 8px; }
+    .hint { color: #666; font-size: 14px; margin-bottom: 24px; }
+    form { background: #f7f7f9; padding: 20px; border-radius: 8px; border: 1px solid #e5e5ea; }
+    label { display: block; font-weight: 600; margin: 12px 0 6px; }
+    input[type=text], input[type=date], select { width: 100%; padding: 8px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; font-size: 14px; font-family: inherit; }
+    .pathrow { display: flex; gap: 8px; }
+    .pathrow input { flex: 1; }
+    .pathrow button { background: #ddd; border: 1px solid #bbb; padding: 0 14px; border-radius: 4px; cursor: pointer; font-size: 13px; white-space: nowrap; }
+    .pathrow button:hover { background: #ccc; }
+    button.primary { margin-top: 16px; background: #1864ab; color: white; border: 0; padding: 10px 18px; border-radius: 4px; font-size: 15px; cursor: pointer; }
+    button.primary:hover { background: #144d85; }
+    .error { background: #fee; border: 1px solid #f99; color: #900; padding: 12px; border-radius: 4px; margin-top: 20px; white-space: pre-wrap; }
+    .result { margin-top: 28px; }
+    .stats { display: flex; gap: 12px; margin: 10px 0 16px; }
+    .stat { background: #eef; padding: 8px 14px; border-radius: 4px; font-size: 14px; }
+    .stat b { font-size: 18px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #eee; }
+    th { background: #f0f0f3; }
+    .warn { background: #fff8e1; }
+    .nomatch { background: #fde2e2; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; }
+    .badge-warn { background: #f59f00; color: white; }
+    .badge-nomatch { background: #e03131; color: white; }
+    .badge-guia { background: #7950f2; color: white; }
+    .badge-mismatch { background: #d9480f; color: white; }
+    .badge-canceled { background: #c92a2a; color: white; }
+    .canceled-row { background: #ffe5e5; }
+    .pdf-warnings { background: #fff4e6; border: 1px solid #f59f00; border-radius: 6px; padding: 12px 16px; margin: 14px 0; }
+    .pdf-warnings h3 { margin: 0 0 8px; color: #b45309; font-size: 15px; }
+    .pdf-warnings ul { margin: 0; padding-left: 20px; font-size: 13px; color: #6b3e00; }
+    .pdf-warnings li { margin-bottom: 3px; }
+    .drop-active { outline: 2px dashed #1864ab; outline-offset: -2px; background: #e7f1fb; }
+    .guia { background: #f3f0ff; }
+    .out { font-family: monospace; font-size: 12px; color: #555; word-break: break-all; }
+    .auto-hint { color: #888; font-size: 12px; margin-top: 4px; }
+    .tab-bar { display: flex; gap: 0; border-bottom: 2px solid #d5d5dc; margin-bottom: 14px; }
+    .tab-bar button { background: transparent; border: 0; padding: 10px 18px; font-size: 14px; font-weight: 600; color: #666; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -2px; font-family: inherit; }
+    .tab-bar button.active { color: #1864ab; border-bottom-color: #1864ab; }
+    .tab-bar button:hover { color: #1864ab; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .row2 { display: flex; gap: 12px; }
+    .row2 > div { flex: 1; }
+  </style>
+</head>
+<body>
+  <h1>Voucher Splitter Coliseo</h1>
+  <p class="hint">Elegí el PDF master y la fuente de pasajeros. Por defecto la app trae las reservas desde la API (mismo backend que el autofill); también podés subir un xlsx manual.</p>
+
+  <form action="/process" method="post" id="main_form">
+    <input type="hidden" name="source" id="source" value="{{ source or 'api' }}">
+    <input type="hidden" name="step" id="step" value="preview">
+
+    <label>PDF de vouchers <span style="font-weight:normal;color:#888;font-size:12px;">(arrastrá el archivo a la ventana)</span></label>
+    <div class="pathrow" id="pdf_drop_zone">
+      <input type="text" id="pdf_path" name="pdf_path" value="{{ form.pdf_path or '' }}" placeholder="C:\Users\info\Dropbox\...\archivo.pdf  (o arrastrá un PDF acá)" required>
+      <button type="button" id="btn_pdf">Examinar...</button>
+    </div>
+
+    <label>Fuente de pasajeros</label>
+    <div class="tab-bar">
+      <button type="button" id="tab_api">Desde API</button>
+      <button type="button" id="tab_xlsx">Desde XLSX</button>
+    </div>
+
+    <div id="panel_api" class="panel">
+      <label>Tour <span id="tour_auto_hint" class="auto-hint" style="display:none;margin-left:6px;font-weight:normal;"></span></label>
+      <select id="tour_id" name="tour_id">
+        <option value="">— elegir tour —</option>
+        {% for tid, t in tours.items() %}
+          <option value="{{ tid }}" {% if form.tour_id == tid %}selected{% endif %}>{{ t.name }} ({{ t.lang }})</option>
+        {% endfor %}
+      </select>
+
+      <label>Fecha <span id="date_auto_hint" class="auto-hint" style="display:none;margin-left:6px;font-weight:normal;"></span></label>
+      <input type="date" id="date" name="date" value="{{ form.date or '' }}">
+      <div class="auto-hint">Tour y fecha se auto-detectan del PDF; los podés cambiar si la detección falla.</div>
+    </div>
+
+    <div id="panel_xlsx" class="panel">
+      <label>XLSX de pasajeros (opcional, alternativa a la API)</label>
+      <div class="pathrow">
+        <input type="text" id="xlsx_path" name="xlsx_path" value="{{ form.xlsx_path or '' }}" placeholder="C:\Users\info\Downloads\pax_names_YYYY-MM-DD.xlsx">
+        <button type="button" id="btn_xlsx">Examinar...</button>
+      </div>
+    </div>
+
+    <label>Carpeta destino</label>
+    <div class="pathrow">
+      <input type="text" id="out_dir" name="out_dir" value="{{ form.out_dir or '' }}" placeholder="(se rellena automáticamente desde la carpeta del PDF)">
+      <button type="button" id="btn_out">Examinar...</button>
+    </div>
+    <div class="auto-hint">Por defecto: &lt;carpeta del PDF&gt;\voucher diviso</div>
+
+    {% if result and result.dry_run %}
+      <label>Horario del grupo <span style="font-weight:normal;color:#888;font-size:12px;">(detectado automáticamente — modificalo si no es el correcto)</span></label>
+      <select id="expected_ora" name="expected_ora">
+        {% if not result.available_times %}
+          <option value="">(no se detectaron horarios)</option>
+        {% endif %}
+        {% for t in result.available_times %}
+          <option value="{{ t }}" {% if t == form.expected_ora %}selected{% endif %}>{{ t }}{% if t == result.expected_time %} (detectado){% endif %}</option>
+        {% endfor %}
+      </select>
+      <div style="display:flex;gap:10px;margin-top:16px;">
+        <button type="submit" class="primary" onclick="document.getElementById('step').value='confirm'">Confirmar y guardar</button>
+        <button type="submit" style="background:#ddd;color:#222;border:1px solid #bbb;padding:10px 18px;border-radius:4px;font-size:15px;cursor:pointer;" onclick="document.getElementById('step').value='preview';document.getElementById('expected_ora').name='';">Re-detectar</button>
+      </div>
+    {% else %}
+      <input type="hidden" name="expected_ora" value="{{ form.expected_ora or '' }}">
+      <button type="submit" class="primary">Procesar</button>
+    {% endif %}
+  </form>
+
+  {% if error %}
+    <div class="error">{{ error }}</div>
+  {% endif %}
+
+  {% if result %}
+    <div class="result">
+      <h2>{% if result.dry_run %}Preview — todavía no se guardó nada{% else %}Resultado{% endif %}</h2>
+      {% if result.dry_run %}
+        <p class="hint">Horario detectado: <b>{{ result.expected_time or '(ninguno)' }}</b>. Revisalo en el form de arriba y clickeá <b>Confirmar y guardar</b> para escribir los archivos.</p>
+      {% endif %}
+      {% if result.source == 'api' %}
+        <p class="out">Fuente: API · tour <b>{{ result.tour_name }}</b> · fecha <b>{{ result.date }}</b></p>
+      {% endif %}
+      <div class="stats">
+        <div class="stat"><b>{{ result.total_pages }}</b><br>páginas PDF</div>
+        <div class="stat"><b>{{ result.total_bookings }}</b><br>reservas</div>
+        <div class="stat"><b>{{ result.total_no_match }}</b><br>sin match</div>
+        {% if result.total_canceled %}
+          <div class="stat" style="background:#ffe5e5;"><b>{{ result.total_canceled }}</b><br>canceladas</div>
+        {% endif %}
+      </div>
+      {% if not result.dry_run %}
+        <p>Salida: <span class="out">{{ result.out_dir }}</span></p>
+      {% else %}
+        <p>Salida prevista: <span class="out">{{ result.out_dir }}</span></p>
+      {% endif %}
+
+      {% if result.pdf_warnings %}
+        <div class="pdf-warnings">
+          <h3>⚠ Avisos del PDF ({{ result.pdf_warnings|length }})</h3>
+          <ul>
+            {% for w in result.pdf_warnings %}
+              <li>{{ w }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% endif %}
+
+      <table>
+        <thead><tr><th>Archivo</th><th>Páginas</th><th>Booking ID</th><th>Horario</th><th></th></tr></thead>
+        <tbody>
+          {% for f in result.files %}
+          <tr class="{% if f.diff_time or f.count_mismatch %}warn{% endif %}">
+            <td>{{ f.filename }}</td>
+            <td>{{ f.pages }}{% if f.count_mismatch %} / {{ f.pax_count }} pax{% endif %}</td>
+            <td>{{ f.bid }}</td>
+            <td>{{ f.booking_time }}</td>
+            <td>
+              {% if f.diff_time %}<span class="badge badge-warn">HORARIO ≠ {{ result.expected_time }}</span>{% endif %}
+              {% if f.count_mismatch %}<span class="badge badge-mismatch">PAX ≠ PÁGINAS</span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+          {% for f in result.canceled_files %}
+          <tr class="canceled-row">
+            <td>{{ f.filename }}</td>
+            <td>{{ f.pages }}</td>
+            <td>—</td>
+            <td>—</td>
+            <td><span class="badge badge-canceled">CANCELADA</span></td>
+          </tr>
+          {% endfor %}
+          {% for f in result.no_match_files %}
+          <tr class="{% if f.is_guide %}guia{% else %}nomatch{% endif %}">
+            <td>{{ f.filename }}</td>
+            <td>1</td>
+            <td>
+              {% if result.dry_run and not f.is_guide %}
+                <select form="main_form" name="assign_page_{{ f.page_index }}" onchange="toggleCancelInput({{ f.page_index }})" style="font-size:12px;padding:3px;max-width:340px;">
+                  <option value="">— sin asignar —</option>
+                  <option value="__CANCELED__">⊘ Reserva cancelada (escribir nombre →)</option>
+                  {% for b in result.assignable_bookings %}
+                    <option value="{{ b.bid }}">{{ '⚠ ' if b.incomplete else '' }}{{ b.head_name }} · {{ b.bid }} ({{ b.page_count }}/{{ b.pax_count }} pag)</option>
+                  {% endfor %}
+                </select>
+                <input form="main_form" type="text" list="sin_match_names" name="cancel_name_{{ f.page_index }}" id="cancel_name_{{ f.page_index }}" placeholder="Nombre de la reserva cancelada (escribir o elegir otro SIN MATCH)" style="display:none;font-size:12px;padding:3px;margin-top:4px;width:100%;max-width:340px;box-sizing:border-box;">
+              {% else %}
+                —
+              {% endif %}
+            </td>
+            <td>—</td>
+            <td>
+              {% if f.is_guide %}
+                <span class="badge badge-guia">GUÍA (página {{ f.page_index + 1 }})</span>
+              {% else %}
+                <span class="badge badge-nomatch">SIN MATCH (página {{ f.page_index + 1 }})</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if result.dry_run %}
+        <datalist id="sin_match_names">
+          {% for f in result.no_match_files %}
+            {% if not f.is_guide and f.name %}
+              <option value="{{ f.name }}">
+            {% endif %}
+          {% endfor %}
+        </datalist>
+      {% endif %}
+    </div>
+  {% endif %}
+
+<script>
+function toggleCancelInput(pageIdx) {
+  var sel = document.querySelector('select[name="assign_page_' + pageIdx + '"]');
+  var inp = document.getElementById('cancel_name_' + pageIdx);
+  if (!sel || !inp) return;
+  var canceled = sel.value === '__CANCELED__';
+  inp.style.display = canceled ? 'block' : 'none';
+  if (canceled) inp.focus();
+}
+
+(function() {
+  let bridge = null;
+
+  function dirname(p) {
+    if (!p) return '';
+    const i = Math.max(p.lastIndexOf('\\'), p.lastIndexOf('/'));
+    return i < 0 ? '' : p.substring(0, i);
+  }
+
+  function defaultOutDir(pdfPath) {
+    const d = dirname(pdfPath);
+    if (!d) return '';
+    const sep = pdfPath.indexOf('\\') >= 0 ? '\\' : '/';
+    return d + sep + 'voucher diviso';
+  }
+
+  function syncOutDirFromPdf() {
+    const pdf = document.getElementById('pdf_path').value;
+    const out = document.getElementById('out_dir');
+    const newDefault = defaultOutDir(pdf);
+    if (newDefault) out.value = newDefault;
+  }
+
+  // --- Tabs ---
+  function setSource(src) {
+    document.getElementById('source').value = src;
+    document.getElementById('tab_api').classList.toggle('active', src === 'api');
+    document.getElementById('tab_xlsx').classList.toggle('active', src === 'xlsx');
+    document.getElementById('panel_api').classList.toggle('active', src === 'api');
+    document.getElementById('panel_xlsx').classList.toggle('active', src === 'xlsx');
+  }
+  document.getElementById('tab_api').addEventListener('click', () => setSource('api'));
+  document.getElementById('tab_xlsx').addEventListener('click', () => setSource('xlsx'));
+  setSource(document.getElementById('source').value || 'api');
+
+  // Default date to today if empty
+  const dateInput = document.getElementById('date');
+  if (dateInput && !dateInput.value) {
+    dateInput.value = new Date().toISOString().slice(0, 10);
+  }
+
+  // --- QWebChannel (solo dentro del .exe) ---
+  if (typeof QWebChannel !== 'undefined' && typeof qt !== 'undefined') {
+    new QWebChannel(qt.webChannelTransport, function(channel) {
+      bridge = channel.objects.bridge;
+    });
+  }
+
+  function pickFile(inputId, filter, isFolder) {
+    const input = document.getElementById(inputId);
+    if (!bridge) {
+      alert('El boton Examinar solo funciona dentro de la app .exe. Pega la ruta manualmente.');
+      return;
+    }
+    const startDir = dirname(input.value) || '';
+    const promise = isFolder
+      ? bridge.pickFolder('Seleccionar carpeta', startDir)
+      : bridge.pickFile('Seleccionar archivo', filter, startDir);
+    promise.then(function(path) {
+      if (path) {
+        input.value = path;
+        if (inputId === 'pdf_path') {
+          syncOutDirFromPdf();
+          detectFromPdf();
+        }
+      }
+    });
+  }
+
+  document.getElementById('btn_pdf').addEventListener('click', () => pickFile('pdf_path', 'PDF (*.pdf)', false));
+  document.getElementById('btn_xlsx').addEventListener('click', () => pickFile('xlsx_path', 'Excel (*.xlsx)', false));
+  document.getElementById('btn_out').addEventListener('click', () => pickFile('out_dir', '', true));
+
+  document.getElementById('pdf_path').addEventListener('input', syncOutDirFromPdf);
+  document.getElementById('pdf_path').addEventListener('change', syncOutDirFromPdf);
+
+  // --- Auto-detección de tour/fecha desde el PDF ---
+  let lastDetectedFor = '';
+  let detectInflight = null;
+
+  async function detectFromPdf() {
+    const pdf = document.getElementById('pdf_path').value.trim();
+    if (!pdf || pdf === lastDetectedFor) return;
+    lastDetectedFor = pdf;
+    const tourHint = document.getElementById('tour_auto_hint');
+    const dateHint = document.getElementById('date_auto_hint');
+    tourHint.style.display = 'inline';
+    tourHint.textContent = 'detectando...';
+    dateHint.style.display = 'inline';
+    dateHint.textContent = 'detectando...';
+    const fd = new FormData();
+    fd.append('pdf_path', pdf);
+    try {
+      const res = await fetch('/detect_pdf', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (data.error) {
+        tourHint.textContent = '(no detectado)';
+        dateHint.textContent = '(no detectado)';
+        return;
+      }
+      const tourEl = document.getElementById('tour_id');
+      const dateEl = document.getElementById('date');
+      if (data.tour_id && tourEl) {
+        tourEl.value = data.tour_id;
+        tourHint.textContent = data.tour_label ? '↳ ' + data.tour_label : '(auto)';
+      } else {
+        tourHint.textContent = '(no detectado, elegí manualmente)';
+      }
+      if (data.date && dateEl) {
+        dateEl.value = data.date;
+        dateHint.textContent = '(auto del PDF)';
+      } else {
+        dateHint.textContent = '(no detectada)';
+      }
+    } catch (e) {
+      tourHint.textContent = '(error)';
+      dateHint.textContent = '(error)';
+    }
+  }
+
+  document.getElementById('pdf_path').addEventListener('change', detectFromPdf);
+  // disparar también después de un drop (se manda evento 'change' desde el bridge nativo)
+
+  const initialPdf = document.getElementById('pdf_path').value;
+  const initialOut = document.getElementById('out_dir').value;
+  if (initialPdf && !initialOut) syncOutDirFromPdf();
+  // Marcamos el PDF actual como ya detectado, así si el usuario cambió
+  // manualmente tour o fecha entre preview y confirm no se pisa al re-render.
+  // detectFromPdf solo correrá si el usuario carga un PDF distinto.
+  lastDetectedFor = initialPdf;
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+__pycache__/
+*.pyc
+*.pyo
+*.so
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Virtualenvs
+.venv/
+venv/
+env/
+
+# Editor & OS junk
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
